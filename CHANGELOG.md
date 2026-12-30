@@ -7,10 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- Ship a standalone RBTray executable. Keep Ctrl+Alt+Down and handle the mouse
-  shortcuts with a low-level hook that does not load a DLL into other apps.
-- Track windows that close or become visible again with out-of-process window
-  events, including in `--no-hook` mode.
+## [4.15] - 2026-12-30
+
+### Added
+
+- Launch an app directly to the system tray with `--launch`, passing its
+  original command-line arguments through unchanged.
+- Build x86 and x64 binaries with Docker and download both from GitHub Actions.
+
+### Changed
+
+- Ship a standalone `RBTray.exe` that no longer needs `RBHook.dll`. Mouse
+  shortcuts use a low-level hook without loading a DLL into other apps.
+- Strip symbols from release executables to reduce download size.
+
+### Fixed
+
+- Remove stale tray icons when windows close or become visible again, including
+  in `--no-hook` mode.
 
 ## Change history
 
@@ -99,7 +113,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Won't minimize MDI child windows.
 - Other small fixes and reorganized code.
 
-[unreleased]: https://github.com/benbuck/rbtray/compare/v4.14...HEAD
+[unreleased]: https://github.com/damianofalcioni/rbtray-auto/compare/v4.15...main
+[4.15]: https://github.com/damianofalcioni/rbtray-auto/releases/tag/v4.15
 [4.14]: https://github.com/benbuck/rbtray/compare/v4.13...v4.14
 [4.13]: https://github.com/benbuck/rbtray/compare/v4.12...v4.13
 [4.12]: https://github.com/benbuck/rbtray/compare/v4.11...v4.12

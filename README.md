@@ -1,125 +1,83 @@
 # RBTray
 
-## Status
+RBTray is a small Windows utility that minimizes windows to the system tray.
 
-> [!NOTE]
-> RBTray is currently in maintenance mode, meaning no new features will be added,
-> but bugs may be fixed if reported.
+## Download and run
 
-## Overview
+From a successful [GitHub Actions build](https://github.com/damianofalcioni/rbtray-auto/actions/workflows/build.yml),
+download `RBTray-x64` for 64-bit Windows or `RBTray-x86` for 32-bit Windows.
+Extract the archive and run `RBTray.exe`. No installation is required.
 
-RBTray is a small Windows program that runs in the background and allows windows
-to be minimized to the system tray by:
+To run it when you sign in, press `Win+R`, enter `shell:Startup`, and add a
+shortcut to `RBTray.exe`. If you're upgrading, exit the old version before
+replacing it. `RBHook.dll` is no longer needed.
 
-- Right-clicking its minimize button
-- Shift-right-clicking its title bar
-- Using the Control-Alt-Down hotkey
+## Minimize and restore windows
 
-Not all of these methods will work for every window, so please use whichever
-method works best for your needs. Also note that some types of windows can not
-be properly minimized at all, most notably Windows Store application windows
-such as WhatsApp.
+With RBTray running, use any of these shortcuts:
 
-RBTray is free, open source, and is distributed under the terms of the [GNU
-General Public Licence](http://www.gnu.org/copyleft/gpl.html).
+- Right-click the window's minimize button.
+- Hold `Shift` and right-click the window's title bar.
+- Press `Ctrl+Alt+Down` while the window is active.
 
-## Download
+Click the window's tray icon to restore it, or right-click the icon and select
+**Restore Window**.
 
-- [64 bit binaries](x64)
-- [32 bit binaries](x86)
-- [Original RBTray](https://sourceforge.net/projects/rbtray/files/)
+Some apps cannot be minimized to the tray. If a custom title bar or minimize
+button doesn't respond, try `Ctrl+Alt+Down`. To disable the mouse shortcuts,
+start RBTray with `--no-hook`.
 
-## Building with Podman
+## Launch an app to the tray
 
-The Dockerfile cross-compiles 32-bit and 64-bit Windows binaries with
-MinGW-w64 in a Linux container. No Visual Studio installation is required.
-On Windows, start your Podman machine first if it is stopped. Use
-`podman machine list` to find its name (for example, `podman machine start podman`).
+From Command Prompt or a Windows shortcut's **Target** field, pass `--launch`
+followed by the executable and its arguments:
 
-From the repository root in PowerShell:
-
-```powershell
-podman build --tag rbtray-build .
-if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
-
-$container = podman create rbtray-build
-if ($LASTEXITCODE -ne 0) { throw 'Container creation failed' }
-try {
-    New-Item -ItemType Directory -Force -Path .\dist -ErrorAction Stop | Out-Null
-    podman cp "${container}:/out/." .\dist
-    if ($LASTEXITCODE -ne 0) { throw 'Artifact extraction failed' }
-} finally {
-    podman rm $container | Out-Null
-}
+```text
+RBTray.exe --launch "C:\Program Files\My App\MyApp.exe" --profile "Work account"
 ```
 
-`dist/x86` and `dist/x64` each contain a standalone `RBTray.exe` and
-`LICENSE.txt`. The binaries checked into `x86/` and `x64/` are not overwritten.
+RBTray forwards the app's arguments unchanged. Put `--no-hook` before
+`--launch` if you're starting RBTray with mouse shortcuts disabled.
 
-GitHub Actions uses the same Dockerfile and uploads `RBTray-x86` and
-`RBTray-x64` as separate artifacts on the workflow run page.
+If RBTray is already running, the new invocation hands off the app and exits.
+Otherwise, it stays running so you can restore the app from the tray.
 
-## Installing
+RBTray asks Windows to start the app minimized and waits up to 30 seconds to
+move its first eligible window to the tray. Some apps may briefly appear.
+Apps that hand off to another process or reuse an existing window aren't moved
+to the tray.
 
-Download either the 32-bit or 64-bit `RBTray.exe` (depending on your OS) to a
-folder, for example "`C:\Program Files\RBTray`". Double-click it to start RBTray.
-If updating from an older version, exit it before replacing the EXE; the old
-`RBHook.dll` is no longer needed. To start RBTray after you reboot, create a
-shortcut to `RBTray.exe` in your Start menu's Startup group.
+To stop RBTray, right-click one of its tray icons and select **Exit RBTray**,
+or run `RBTray.exe --exit`.
 
-On Windows 10 that is located at
-`"C:\Users\YOUR_USERNAME_HERE\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup"`
+## Building
 
-An alternative way to access it is to press "`WIN` + `R`" then type
-`shell:Startup`.
+From the repository root, run these commands with Docker (Linux containers).
+If you're rebuilding, exit any copy of RBTray running from `dist/` before
+exporting over it.
 
-## Using
+```text
+docker build --tag rbtray-build .
+docker create --name rbtray-artifacts rbtray-build
+docker cp rbtray-artifacts:/out/. ./dist
+docker rm rbtray-artifacts
+```
 
-To minimize a program to the system tray, you can use any of these methods:
+`dist/x86/` and `dist/x64/` each contain `RBTray.exe` and `LICENSE.txt`. Local
+builds and GitHub Actions use the same Dockerfile, which links with `-s` to strip
+symbols from both executables. Visual Studio is not required.
 
-- Right-click with the mouse on the program's minimize button.
-- Hold down a Shift key while right-clicking on the program's title bar.
-- Pressing Control-Alt-Down on the keyboard (all at the same time).
+## License and credits
 
-This should create an icon for the window in the system tray. To restore the
-program's window, single-click the program's icon in the tray. Alternatively,
-you can right-click on the tray icon which will bring up a popup menu, then
-select **Restore Window**.
+Licensed under the [GNU General Public License](LICENSE.txt). See the
+[original RBTray project](https://sourceforge.net/projects/rbtray/) for earlier
+releases and its bug tracker.
 
-The mouse shortcuts use a low-level mouse hook that runs inside RBTray. Custom
-title bars or minimize buttons that do not report standard Windows hit-test
-results might not respond to the mouse shortcuts. If a click does not work, try
-`Ctrl+Alt+Down`. To disable the mouse shortcuts entirely, start RBTray with
-`--no-hook`.
+Copyright © 1998–2011 [Nikolay Redko](https://github.com/nredko) and
+[J.D. Purcell](https://github.com/jdpurcell); © 2015
+[Benbuck Nason](https://github.com/benbuck).
 
-## Exiting
-
-Right-click on any tray icon created by RBTray and click **Exit RBTray** in the
-popup menu, or run RBTray.exe with the `--exit` parameter.
-
-## Authors
-
-Nikolay Redko: <http://rbtray.sourceforge.net/>, <https://github.com/nredko>
-
-J.D. Purcell: <http://www.moitah.net/>, <https://github.com/jdpurcell>
-
-Benbuck Nason: <https://github.com/benbuck>
-
-## Contributors
-
-Dimitri Pappas <https://github.com/fragtion>
-
-Ondrej Petrzilka <https://github.com/OndrejPetrzilka>
-
-Andrzej Włoszczyński <https://github.com/Andrzej-W>
-
-Hugo Locurcio <https://github.com/Calinou>
-
-## Other
-
-For original forum, bug tracker, etc. see [RBTray SourceForge project page]
-(<http://sourceforge.net/projects/rbtray/>).
-
-Copyright &copy; 1998-2011 Nikolay Redko, J.D. Purcell
-
-Copyright &copy; 2015 Benbuck Nason
+Contributors: [Dimitri Pappas](https://github.com/fragtion),
+[Ondrej Petrzilka](https://github.com/OndrejPetrzilka),
+[Andrzej Włoszczyński](https://github.com/Andrzej-W), and
+[Hugo Locurcio](https://github.com/Calinou).

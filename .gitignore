@@ -21,4 +21,4 @@
 *.user
 *.zip
 *.FileListAbsolute.txt
-!/**/RBTray.exe
+RBTray.exe

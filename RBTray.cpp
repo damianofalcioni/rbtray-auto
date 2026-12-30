@@ -21,11 +21,30 @@
 // ****************************************************************************
 
 #include <windows.h>
+#include <memory>
+#include <string>
+#include <vector>
 #include "RBTray.h"
 #include "resource.h"
 
 #define MAXTRAYITEMS 64
 
+static constexpr UINT WM_WATCHLAUNCH = WM_APP + 1;
+static constexpr UINT_PTR LAUNCH_TIMER = 1;
+static constexpr DWORD LAUNCH_TIMEOUT_MS = 30000;
+
+struct PendingLaunch {
+    DWORD pid;
+    HANDLE process;
+    ULONGLONG deadline;
+};
+
+struct LaunchWindow {
+    DWORD pid;
+    HWND hwnd;
+};
+
+static std::vector<PendingLaunch> _pendingLaunches;
 static UINT WM_TASKBAR_CREATED;
 
 static HINSTANCE _hInstance;
@@ -94,7 +113,11 @@ static bool AddWindowToTray(HWND hwnd) {
         return false;
     }
     _hwndItems[i] = hwnd;
-    return AddToTray(i);
+    if (!AddToTray(i)) {
+        _hwndItems[i] = NULL;
+        return false;
+    }
+    return true;
 }
 
 static void MinimizeWindowToTray(HWND hwnd) {
@@ -128,6 +151,70 @@ static void MinimizeWindowToTray(HWND hwnd) {
           ShowWindow(hwnd, SW_SHOW);
           SetForegroundWindow(hwnd);
           return;
+        }
+    }
+}
+
+static BOOL CALLBACK FindLaunchedWindow(HWND hwnd, LPARAM data) {
+    auto &window = *reinterpret_cast<LaunchWindow *>(data);
+    DWORD pid;
+    if (!GetWindowThreadProcessId(hwnd, &pid) || pid != window.pid || !IsWindowVisible(hwnd)) {
+        return TRUE;
+    }
+
+    LONG_PTR style = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
+    if (!(style & WS_EX_APPWINDOW) && ((style & WS_EX_TOOLWINDOW) || GetWindow(hwnd, GW_OWNER))) {
+        return TRUE;
+    }
+
+    window.hwnd = hwnd;
+    return FALSE;
+}
+
+static bool WatchLaunch(DWORD pid) {
+    HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, pid);
+    if (!process) {
+        return false;
+    }
+    if (_pendingLaunches.empty() && !SetTimer(_hwndHook, LAUNCH_TIMER, 100, NULL)) {
+        CloseHandle(process);
+        return false;
+    }
+
+    _pendingLaunches.push_back({pid, process, GetTickCount64() + LAUNCH_TIMEOUT_MS});
+    return true;
+}
+
+static void CheckPendingLaunches() {
+    const ULONGLONG now = GetTickCount64();
+    std::vector<LaunchWindow> windows;
+    for (auto it = _pendingLaunches.begin(); it != _pendingLaunches.end();) {
+        LaunchWindow window = {it->pid, NULL};
+        const bool expired = now >= it->deadline ||
+                             WaitForSingleObject(it->process, 0) != WAIT_TIMEOUT;
+        if (!expired) {
+            EnumWindows(FindLaunchedWindow, reinterpret_cast<LPARAM>(&window));
+        }
+        if (expired || window.hwnd) {
+            if (window.hwnd) {
+                windows.push_back(window);
+            }
+            CloseHandle(it->process);
+            it = _pendingLaunches.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    if (_pendingLaunches.empty()) {
+        KillTimer(_hwndHook, LAUNCH_TIMER);
+    }
+
+    // Tray operations can dispatch sent messages. Finish iterating the queue
+    // before calling them, since another launcher can add to it in the meantime.
+    for (const auto &window : windows) {
+        DWORD pid;
+        if (GetWindowThreadProcessId(window.hwnd, &pid) && pid == window.pid) {
+            MinimizeWindowToTray(window.hwnd);
         }
     }
 }
@@ -264,6 +351,13 @@ LRESULT CALLBACK HookWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
         case WM_ADDTRAY:
             MinimizeWindowToTray((HWND)lParam);
             break;
+        case WM_WATCHLAUNCH:
+            return WatchLaunch(static_cast<DWORD>(wParam));
+        case WM_TIMER:
+            if (wParam == LAUNCH_TIMER) {
+                CheckPendingLaunches();
+            }
+            break;
         case WM_REMTRAY:
             RestoreWindowFromTray((HWND)lParam);
             break;
@@ -309,6 +403,11 @@ LRESULT CALLBACK HookWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             break;
         }
         case WM_DESTROY:
+            KillTimer(hwnd, LAUNCH_TIMER);
+            for (const auto &launch : _pendingLaunches) {
+                CloseHandle(launch.process);
+            }
+            _pendingLaunches.clear();
             StopMouseHook();
             if (_windowEvents) {
                 UnhookWinEvent(_windowEvents);
@@ -334,14 +433,137 @@ LRESULT CALLBACK HookWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
     return DefWindowProc(hwnd, msg, wParam, lParam);
 }
 
+static bool IsArgumentSeparator(wchar_t c) {
+    return c == L' ' || c == L'\t';
+}
+
+static const wchar_t *SkipArgumentSeparators(const wchar_t *position) {
+    while (IsArgumentSeparator(*position)) {
+        ++position;
+    }
+    return position;
+}
+
+// Find the switch in the raw command line so the child receives the untouched
+// executable and argument text, including quotes and escapes for its own parser.
+static const wchar_t *FindLaunchSwitch(const wchar_t *commandLine, const wchar_t *&childCommand) {
+    const wchar_t *position = commandLine;
+    if (*position == L'"') {
+        do {
+            ++position;
+        } while (*position && *position != L'"');
+        if (*position) {
+            ++position;
+        }
+    } else {
+        while (*position && !IsArgumentSeparator(*position)) {
+            ++position;
+        }
+    }
+
+    while (*(position = SkipArgumentSeparators(position))) {
+        const wchar_t *start = position;
+        bool quoted = false;
+        bool escaped = false;
+        do {
+            if (*position == L'"' && !escaped) {
+                quoted = !quoted;
+            }
+            escaped = *position == L'\\' && !escaped;
+            ++position;
+        } while (*position && (quoted || !IsArgumentSeparator(*position)));
+
+        if ((position - start == 8 && wcsncmp(start, L"--launch", 8) == 0) ||
+            (position - start == 10 && wcsncmp(start, L"\"--launch\"", 10) == 0)) {
+            childCommand = SkipArgumentSeparators(position);
+            return start;
+        }
+    }
+    return nullptr;
+}
+
+static HANDLE StartMinimizedProcess(const wchar_t *childCommand, DWORD &pid) {
+    std::wstring command(childCommand);
+    STARTUPINFO startup = {};
+    startup.cb = sizeof(startup);
+    startup.dwFlags = STARTF_USESHOWWINDOW;
+    startup.wShowWindow = SW_SHOWMINNOACTIVE;
+    PROCESS_INFORMATION process;
+    if (!CreateProcess(NULL, &command[0], NULL, NULL, FALSE, 0,
+                       NULL, NULL, &startup, &process)) {
+        const DWORD error = GetLastError();
+        std::wstring message = L"Could not launch the executable (Windows error " +
+                               std::to_wstring(error) + L").";
+        MessageBox(NULL, message.c_str(), L"RBTray", MB_OK | MB_ICONERROR);
+        return NULL;
+    }
+
+    CloseHandle(process.hThread);
+    pid = process.dwProcessId;
+    return process.hProcess;
+}
+
+static bool TrackLaunchedProcess(DWORD pid, bool existingInstance) {
+    if (existingInstance) {
+        DWORD_PTR result = 0;
+        return SendMessageTimeout(_hwndHook, WM_WATCHLAUNCH, pid, 0,
+                                  SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT,
+                                  2000, &result) && result;
+    }
+    return WatchLaunch(pid);
+}
+
+static HWND FindOrCreateHookWindow(HINSTANCE hInstance, bool &existingInstance) {
+    // Serialize the lookup and creation even when x86 and x64 are started
+    // together, for example by multiple shortcuts in the Startup folder.
+    HANDLE mutex = CreateMutexEx(NULL, L"Local\\RBTray.Startup", 0,
+                                 SYNCHRONIZE | MUTEX_MODIFY_STATE);
+    if (!mutex) {
+        return NULL;
+    }
+    const DWORD wait = WaitForSingleObject(mutex, 5000);
+    if (wait != WAIT_OBJECT_0 && wait != WAIT_ABANDONED) {
+        CloseHandle(mutex);
+        return NULL;
+    }
+
+    HWND window = FindWindow(NAME, NAME);
+    existingInstance = window != NULL;
+    if (!window) {
+        WNDCLASS wc = {};
+        wc.lpfnWndProc   = HookWndProc;
+        wc.hInstance     = hInstance;
+        wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+        wc.lpszClassName = NAME;
+        if (RegisterClass(&wc)) {
+            window = CreateWindow(NAME, NAME, WS_OVERLAPPED, 0, 0, 0, 0, NULL, NULL, hInstance, NULL);
+        }
+    }
+    ReleaseMutex(mutex);
+    CloseHandle(mutex);
+    return window;
+}
+
 int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE /*hPrevInstance*/, _In_ LPSTR /*szCmdLine*/, _In_ int /*iCmdShow*/) {
     _hInstance = hInstance;
 
+    const wchar_t *commandLine = GetCommandLineW();
+    const wchar_t *childCommand = nullptr;
+    const wchar_t *launchSwitch = FindLaunchSwitch(commandLine, childCommand);
+    std::wstring options;
+    if (launchSwitch) {
+        options.assign(commandLine, launchSwitch);
+        commandLine = options.c_str();
+    }
+
     int argc;
-    LPWSTR * argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    LPWSTR *argv = CommandLineToArgvW(commandLine, &argc);
+    if (!argv) {
+        return 1;
+    }
     bool shouldExit = false;
     bool useHook = true;
-    for (int a = 0; a < argc; ++a) {
+    for (int a = 1; a < argc; ++a) {
         if (!wcscmp(argv[a], L"--exit")) {
             shouldExit = true;
         }
@@ -349,40 +571,53 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE /*hPrevInstance*
             useHook = false;
         }
     }
+    LocalFree(argv);
+    if (childCommand && (!*childCommand || shouldExit)) {
+        MessageBox(NULL, L"Usage: RBTray.exe [--no-hook] --launch <executable> [arguments]",
+                   L"RBTray", MB_OK | MB_ICONERROR);
+        return 1;
+    }
 
-    _hwndHook = FindWindow(NAME, NAME);
-    if (_hwndHook) {
+    DWORD childPid = 0;
+    // Keep the process handle alive until the resident opens its own handle.
+    std::unique_ptr<void, decltype(&CloseHandle)> childProcess(nullptr, CloseHandle);
+    if (childCommand) {
+        childProcess.reset(StartMinimizedProcess(childCommand, childPid));
+        if (!childProcess) {
+            return 1;
+        }
+    }
+
+    bool existingInstance = false;
+    _hwndHook = FindOrCreateHookWindow(hInstance, existingInstance);
+    if (!_hwndHook) {
+        MessageBox(NULL, childProcess
+                   ? L"The program started, but RBTray could not open its tray window."
+                   : L"Error opening the RBTray window.", L"RBTray", MB_OK | MB_ICONERROR);
+        return 1;
+    }
+
+    if (childProcess) {
+        const bool watching = TrackLaunchedProcess(childPid, existingInstance);
+        childProcess.reset();
+        if (!watching) {
+            if (!existingInstance) {
+                DestroyWindow(_hwndHook);
+            }
+            MessageBox(NULL, L"The program started, but RBTray could not watch for its window.",
+                       L"RBTray", MB_OK | MB_ICONWARNING);
+            return 1;
+        }
+        if (existingInstance) {
+            return 0;
+        }
+    } else if (existingInstance) {
         if (shouldExit) {
             SendMessage(_hwndHook, WM_CLOSE, 0, 0);
         } else {
             MessageBox(NULL, L"RBTray is already running.", L"RBTray", MB_OK | MB_ICONINFORMATION);
         }
         return 0;
-    }
-
-    WNDCLASS wc;
-    wc.style         = 0;
-    wc.lpfnWndProc   = HookWndProc;
-    wc.cbClsExtra    = 0;
-    wc.cbWndExtra    = 0;
-    wc.hInstance     = hInstance;
-    wc.hIcon         = NULL;
-    wc.hCursor       = NULL;
-    wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
-    wc.lpszMenuName  = NULL;
-    wc.lpszClassName = NAME;
-    if (!RegisterClass(&wc)) {
-        MessageBox(NULL, L"Error creating window class", L"RBTray", MB_OK | MB_ICONERROR);
-        return 0;
-    }
-
-    if (!(_hwndHook = CreateWindow(NAME, NAME, WS_OVERLAPPED, 0, 0, 0, 0, (HWND)NULL, (HMENU)NULL, (HINSTANCE)hInstance, (LPVOID)NULL))) {
-        MessageBox(NULL, L"Error creating window", L"RBTray", MB_OK | MB_ICONERROR);
-        return 0;
-    }
-
-    for (int i = 0; i < MAXTRAYITEMS; i++) {
-        _hwndItems[i] = NULL;
     }
 
     WM_TASKBAR_CREATED = RegisterWindowMessage(L"TaskbarCreated");

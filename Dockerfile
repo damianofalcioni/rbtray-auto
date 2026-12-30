@@ -20,7 +20,7 @@ RUN set -eu; \
         mkdir -p "$output"; \
         "$target-windres" RBTray.rc -O coff -o "$arch-resource.o"; \
         "$target-g++-win32" -O2 -DNDEBUG -DUNICODE -D_UNICODE \
-            -mwindows -static RBTray.cpp MouseHook.cpp "$arch-resource.o" \
+            -mwindows -static -s RBTray.cpp MouseHook.cpp "$arch-resource.o" \
             -o "$output/RBTray.exe" -lshell32 -luser32; \
         cp LICENSE.txt "$output/"; \
     done
