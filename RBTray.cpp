@@ -29,7 +29,7 @@
 static UINT WM_TASKBAR_CREATED;
 
 static HINSTANCE _hInstance;
-static HMODULE _hLib;
+static HWINEVENTHOOK _windowEvents;
 static HWND _hwndHook;
 static HWND _hwndItems[MAXTRAYITEMS];
 static HWND _hwndForMenu;
@@ -41,6 +41,13 @@ int FindInTray(HWND hwnd) {
         }
     }
     return -1;
+}
+
+static void CALLBACK WindowEventProc(HWINEVENTHOOK, DWORD event, HWND hwnd,
+                                     LONG objectId, LONG childId, DWORD, DWORD) {
+    if (hwnd && objectId == OBJID_WINDOW && childId == 0 && FindInTray(hwnd) != -1) {
+        PostMessage(_hwndHook, WM_REFRTRAY, event, reinterpret_cast<LPARAM>(hwnd));
+    }
 }
 
 HICON GetWindowIcon(HWND hwnd) {
@@ -91,6 +98,10 @@ static bool AddWindowToTray(HWND hwnd) {
 }
 
 static void MinimizeWindowToTray(HWND hwnd) {
+    if (!IsWindow(hwnd)) {
+        return;
+    }
+
     // Don't minimize MDI child windows
     if ((UINT)GetWindowLongPtr(hwnd, GWL_EXSTYLE) & WS_EX_MDICHILD) {
         return;
@@ -257,7 +268,15 @@ LRESULT CALLBACK HookWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             RestoreWindowFromTray((HWND)lParam);
             break;
         case WM_REFRTRAY:
-            RefreshWindowInTray((HWND)lParam);
+            if (wParam == EVENT_OBJECT_DESTROY) {
+                RemoveWindowFromTray((HWND)lParam);
+            } else {
+                RefreshWindowInTray((HWND)lParam);
+            }
+            break;
+        case WM_MOUSEHOOKFAILED:
+            MessageBox(hwnd, L"Could not set the mouse hook. Mouse shortcuts are unavailable.",
+                       L"RBTray", MB_OK | MB_ICONWARNING);
             break;
         case WM_TRAYCMD:
             switch ((UINT)lParam) {
@@ -290,14 +309,14 @@ LRESULT CALLBACK HookWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             break;
         }
         case WM_DESTROY:
+            StopMouseHook();
+            if (_windowEvents) {
+                UnhookWinEvent(_windowEvents);
+            }
             for (int i = 0; i < MAXTRAYITEMS; i++) {
                 if (_hwndItems[i]) {
                     RestoreWindowFromTray(_hwndItems[i]);
                 }
-            }
-            if (_hLib) {
-                UnRegisterHook();
-                FreeLibrary(_hLib);
             }
             PostQuitMessage(0);
             break;
@@ -341,17 +360,6 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE /*hPrevInstance*
         return 0;
     }
 
-    if (useHook) {
-        if (!(_hLib = LoadLibrary(L"RBHook.dll"))) {
-            MessageBox(NULL, L"Error loading RBHook.dll.", L"RBTray", MB_OK | MB_ICONERROR);
-            return 0;
-        }
-        if (!RegisterHook(_hLib)) {
-            MessageBox(NULL, L"Error setting hook procedure.", L"RBTray", MB_OK | MB_ICONERROR);
-            return 0;
-        }
-    }
-
     WNDCLASS wc;
     wc.style         = 0;
     wc.lpfnWndProc   = HookWndProc;
@@ -382,6 +390,13 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE /*hPrevInstance*
     BOOL registeredHotKey = RegisterHotKey(_hwndHook, 0, MOD_ALT | MOD_CONTROL, VK_DOWN);
     if (!registeredHotKey) {
         MessageBox(NULL, L"Couldn't register hotkey", L"RBTray", MB_OK | MB_ICONERROR);
+    }
+
+    _windowEvents = SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_SHOW, NULL,
+                                    WindowEventProc, 0, 0,
+                                    WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+    if (useHook && !StartMouseHook(_hwndHook)) {
+        PostMessage(_hwndHook, WM_MOUSEHOOKFAILED, 0, 0);
     }
 
     MSG msg;

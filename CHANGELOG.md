@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Ship a standalone RBTray executable. Keep Ctrl+Alt+Down and handle the mouse
+  shortcuts with a low-level hook that does not load a DLL into other apps.
+- Track windows that close or become visible again with out-of-process window
+  events, including in `--no-hook` mode.
+
 ## Change history
 
 ## [4.14] fork (2022-Mar-20) - Benbuck Nason

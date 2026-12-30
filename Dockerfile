@@ -8,7 +8,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /src
-COPY RBHook.cpp RBTray.cpp RBTray.h RBTray.rc RBTray.ico resource.h LICENSE.txt ./
+COPY MouseHook.cpp RBTray.cpp RBTray.h RBTray.rc RBTray.ico resource.h LICENSE.txt ./
 
 RUN set -eu; \
     for arch in x86 x64; do \
@@ -18,12 +18,9 @@ RUN set -eu; \
         esac; \
         output="/out/$arch"; \
         mkdir -p "$output"; \
-        "$target-g++-win32" -O2 -DNDEBUG -DUNICODE -D_UNICODE -DRBHOOK_EXPORTS \
-            -shared -static RBHook.cpp -o "$output/RBHook.dll" \
-            -Wl,--out-implib,"$arch-librbhook.a" -luser32; \
         "$target-windres" RBTray.rc -O coff -o "$arch-resource.o"; \
         "$target-g++-win32" -O2 -DNDEBUG -DUNICODE -D_UNICODE \
-            -mwindows -static RBTray.cpp "$arch-resource.o" "$arch-librbhook.a" \
+            -mwindows -static RBTray.cpp MouseHook.cpp "$arch-resource.o" \
             -o "$output/RBTray.exe" -lshell32 -luser32; \
         cp LICENSE.txt "$output/"; \
     done

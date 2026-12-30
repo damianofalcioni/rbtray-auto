@@ -53,19 +53,19 @@ try {
 }
 ```
 
-`dist/x86` and `dist/x64` each contain `RBTray.exe`, `RBHook.dll`, and
-`LICENSE.txt`. Keep the executable and DLL from the same directory together.
-The binaries checked into `x86/` and `x64/` are not overwritten.
+`dist/x86` and `dist/x64` each contain a standalone `RBTray.exe` and
+`LICENSE.txt`. The binaries checked into `x86/` and `x64/` are not overwritten.
 
 GitHub Actions uses the same Dockerfile and uploads `RBTray-x86` and
 `RBTray-x64` as separate artifacts on the workflow run page.
 
 ## Installing
 
-Download either the 32-bit or 64-bit binaries (depending on your OS) to a folder,
-for example "`C:\Program Files\RBTray`". Double click RBTray.exe to start it. If
-you want it to automatically start after you reboot, create a shortcut to
-RBTray.exe in your Start menu's Startup group.
+Download either the 32-bit or 64-bit `RBTray.exe` (depending on your OS) to a
+folder, for example "`C:\Program Files\RBTray`". Double-click it to start RBTray.
+If updating from an older version, exit it before replacing the EXE; the old
+`RBHook.dll` is no longer needed. To start RBTray after you reboot, create a
+shortcut to `RBTray.exe` in your Start menu's Startup group.
 
 On Windows 10 that is located at
 `"C:\Users\YOUR_USERNAME_HERE\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup"`
@@ -86,12 +86,11 @@ program's window, single-click the program's icon in the tray. Alternatively,
 you can right-click on the tray icon which will bring up a popup menu, then
 select **Restore Window**.
 
-In some cases, the first two methods cause problems with other software because
-of they way they integrate into Windows using a hook to intercept mouse events.
-In these cases, you can use the `--no-hook` option, which means that only the
-last method of using the Control-Alt-Down hotkey will work. Also in this case
-the RBHook.dll isn't needed since it only exists to support the mouse event
-hook.
+The mouse shortcuts use a low-level mouse hook that runs inside RBTray. Custom
+title bars or minimize buttons that do not report standard Windows hit-test
+results might not respond to the mouse shortcuts. If a click does not work, try
+`Ctrl+Alt+Down`. To disable the mouse shortcuts entirely, start RBTray with
+`--no-hook`.
 
 ## Exiting
 

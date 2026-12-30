@@ -92,13 +92,7 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ProjectReference Include="RBHook.vcxproj">
-      <Project>{9cd8044a-759a-4f65-b9fe-6dd8dd188428}</Project>
-      <CopyLocalSatelliteAssemblies>true</CopyLocalSatelliteAssemblies>
-      <ReferenceOutputAssembly>true</ReferenceOutputAssembly>
-    </ProjectReference>
-  </ItemGroup>
-  <ItemGroup>
+    <ClCompile Include="MouseHook.cpp" />
     <ClCompile Include="RBTray.cpp" />
   </ItemGroup>
   <ItemGroup>

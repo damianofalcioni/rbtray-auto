@@ -26,16 +26,11 @@
 #define WM_REMTRAY  0x0402
 #define WM_REFRTRAY 0x0403
 #define WM_TRAYCMD  0x0404
+#define WM_MOUSEHOOKFAILED 0x0405
 #define IDM_RESTORE 0x1001
 #define IDM_CLOSE   0x1002
 #define IDM_EXIT    0x1003
 #define IDM_ABOUT   0x1004
 
-#ifdef RBHOOK_EXPORTS
-#define RBHOOK_API __declspec(dllexport)
-#else
-#define RBHOOK_API __declspec(dllimport)
-#endif
-
-BOOL RBHOOK_API RegisterHook(HMODULE);
-void RBHOOK_API UnRegisterHook();
+bool StartMouseHook(HWND trayWindow);
+void StopMouseHook();
