@@ -31,7 +31,11 @@
 #define IDM_EXIT    0x1003
 #define IDM_ABOUT   0x1004
 
-#define DLLIMPORT __declspec(dllexport)
+#ifdef RBHOOK_EXPORTS
+#define RBHOOK_API __declspec(dllexport)
+#else
+#define RBHOOK_API __declspec(dllimport)
+#endif
 
-BOOL DLLIMPORT RegisterHook(HMODULE);
-void DLLIMPORT UnRegisterHook();
+BOOL RBHOOK_API RegisterHook(HMODULE);
+void RBHOOK_API UnRegisterHook();

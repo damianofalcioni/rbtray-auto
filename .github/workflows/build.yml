@@ -1,0 +1,42 @@
+name: Build RBTray
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Build Windows binaries
+        run: docker build --tag rbtray-build .
+
+      - name: Extract build outputs
+        run: |
+          mkdir -p dist
+          container=$(docker create rbtray-build)
+          trap 'docker rm "$container"' EXIT
+          docker cp "${container}:/out/." dist
+
+      - name: Upload x86 binaries
+        uses: actions/upload-artifact@v6
+        with:
+          name: RBTray-x86
+          path: dist/x86/
+          if-no-files-found: error
+
+      - name: Upload x64 binaries
+        uses: actions/upload-artifact@v6
+        with:
+          name: RBTray-x64
+          path: dist/x64/
+          if-no-files-found: error

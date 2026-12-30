@@ -1,0 +1,9 @@
+*
+!Dockerfile
+!LICENSE.txt
+!RBHook.cpp
+!RBTray.cpp
+!RBTray.h
+!RBTray.ico
+!RBTray.rc
+!resource.h

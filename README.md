@@ -29,6 +29,37 @@ General Public Licence](http://www.gnu.org/copyleft/gpl.html).
 - [32 bit binaries](x86)
 - [Original RBTray](https://sourceforge.net/projects/rbtray/files/)
 
+## Building with Podman
+
+The Dockerfile cross-compiles 32-bit and 64-bit Windows binaries with
+MinGW-w64 in a Linux container. No Visual Studio installation is required.
+On Windows, start your Podman machine first if it is stopped. Use
+`podman machine list` to find its name (for example, `podman machine start podman`).
+
+From the repository root in PowerShell:
+
+```powershell
+podman build --tag rbtray-build .
+if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+
+$container = podman create rbtray-build
+if ($LASTEXITCODE -ne 0) { throw 'Container creation failed' }
+try {
+    New-Item -ItemType Directory -Force -Path .\dist -ErrorAction Stop | Out-Null
+    podman cp "${container}:/out/." .\dist
+    if ($LASTEXITCODE -ne 0) { throw 'Artifact extraction failed' }
+} finally {
+    podman rm $container | Out-Null
+}
+```
+
+`dist/x86` and `dist/x64` each contain `RBTray.exe`, `RBHook.dll`, and
+`LICENSE.txt`. Keep the executable and DLL from the same directory together.
+The binaries checked into `x86/` and `x64/` are not overwritten.
+
+GitHub Actions uses the same Dockerfile and uploads `RBTray-x86` and
+`RBTray-x64` as separate artifacts on the workflow run page.
+
 ## Installing
 
 Download either the 32-bit or 64-bit binaries (depending on your OS) to a folder,

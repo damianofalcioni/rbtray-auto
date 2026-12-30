@@ -1,6 +1,7 @@
 #/ipch
 /.vs
 /afxres.h
+/dist/
 *.aps
 *.cache
 *.db
