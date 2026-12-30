@@ -5,6 +5,8 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  release:
+    types: [published]
 
 permissions:
   contents: read
@@ -40,3 +42,26 @@ jobs:
           name: RBTray-x64
           path: dist/x64/
           if-no-files-found: error
+
+  publish-release:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download built binaries
+        uses: actions/download-artifact@v7
+        with:
+          pattern: RBTray-*
+          path: release-artifacts
+
+      - name: Attach executables to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          cp release-artifacts/RBTray-x86/RBTray.exe RBTray-x86.exe
+          cp release-artifacts/RBTray-x64/RBTray.exe RBTray-x64.exe
+          gh release upload --clobber -- "$RELEASE_TAG" RBTray-x86.exe RBTray-x64.exe release-artifacts/RBTray-x64/LICENSE.txt

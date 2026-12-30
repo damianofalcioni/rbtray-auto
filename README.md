@@ -4,9 +4,13 @@ RBTray is a small Windows utility that minimizes windows to the system tray.
 
 ## Download and run
 
-From a successful [GitHub Actions build](https://github.com/damianofalcioni/rbtray-auto/actions/workflows/build.yml),
-download `RBTray-x64` for 64-bit Windows or `RBTray-x86` for 32-bit Windows.
-Extract the archive and run `RBTray.exe`. No installation is required.
+From [GitHub Releases](https://github.com/damianofalcioni/rbtray-auto/releases),
+download and run `RBTray-x64.exe` for 64-bit Windows or `RBTray-x86.exe` for
+32-bit Windows. No installation is required.
+
+For builds that haven't been released, download the `RBTray-x64` or `RBTray-x86`
+archive from a successful [GitHub Actions build](https://github.com/damianofalcioni/rbtray-auto/actions/workflows/build.yml),
+then extract it and run `RBTray.exe`.
 
 To run it when you sign in, press `Win+R`, enter `shell:Startup`, and add a
 shortcut to `RBTray.exe`. If you're upgrading, exit the old version before
